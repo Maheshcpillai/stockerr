@@ -26,9 +26,10 @@ interface Props {
   onFilter: () => void;
   onSort: () => void;
   onSelect: (holding: Holding) => void;
+  live?: boolean;
 }
 
-export default function HoldingsList({ items, filter, sort, onFilter, onSort, onSelect }: Props) {
+export default function HoldingsList({ items, filter, sort, onFilter, onSort, onSelect, live = false }: Props) {
   return (
     <section id="holdings" aria-label="Your holdings" className="holdings-section">
       <div className="flex items-center justify-between mb-2">
@@ -36,10 +37,11 @@ export default function HoldingsList({ items, filter, sort, onFilter, onSort, on
         <button className={`icon-button ${filter !== 'all' ? 'text-emerald-300 bg-emerald-400/10' : 'text-zinc-400'}`} onClick={onFilter} aria-label="Filter holdings"><SlidersHorizontal size={18} /></button>
       </div>
       <div className="flex justify-between items-center mb-2">
-        <span className="text-xs text-zinc-500">{filter === 'all' ? 'Stocks & mutual funds' : filter === 'stock' ? 'Stocks only' : 'Mutual funds only'}</span>
+        <span className="text-xs text-zinc-500">{filter === 'all' ? (live ? 'Paytm equity holdings' : 'Stocks & mutual funds') : filter === 'stock' ? 'Stocks only' : 'Mutual funds only'}</span>
         <button onClick={onSort} className="sort-button"><ArrowDownUp size={12} />{sortLabels[sort]}</button>
       </div>
       <div className="holding-list">
+        {items.length === 0 && <p className="empty-state">No holdings to show{filter !== 'all' ? ' for this filter' : ''}.{live && ' This connection imports equities only.'}</p>}
         {items.map((holding) => {
           const metric = holdingMetrics(holding);
           return (
@@ -57,7 +59,7 @@ export default function HoldingsList({ items, filter, sort, onFilter, onSort, on
               </div>
               <div className="holding-meta">
                 <p className="holding-quantity">{quantity(holding.quantity)} {holding.type === 'stock' ? 'shares' : 'units'} <span className="text-zinc-600 mx-0.5">·</span> Avg. {currency(holding.averagePrice, true)}</p>
-                <Sparkline values={holding.trend} positive={holding.trend[6] >= holding.trend[0]} />
+                {holding.trend.length >= 2 ? <Sparkline values={holding.trend} positive={holding.trend.at(-1)! >= holding.trend[0]} /> : <span className="text-[10px] text-zinc-500">7D unavailable</span>}
               </div>
               <div className="holding-return">
                 <span className="text-zinc-500">Total return</span>

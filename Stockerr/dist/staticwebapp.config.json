@@ -1,0 +1,24 @@
+{
+  "navigationFallback": {
+    "rewrite": "/index.html",
+    "exclude": ["/api/*", "/assets/*", "/*.{css,js,json,ico,png,svg,webp}"]
+  },
+  "platform": {
+    "apiRuntime": "python:3.11"
+  },
+  "globalHeaders": {
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY"
+  },
+  "routes": [
+    {
+      "route": "/callback",
+      "headers": { "Cache-Control": "no-store" }
+    },
+    {
+      "route": "/api/*",
+      "headers": { "Cache-Control": "no-store" }
+    }
+  ]
+}

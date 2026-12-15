@@ -15,6 +15,7 @@ export interface Holding {
   currentPrice: number;
   dayChange: number;
   trend: number[];
+  exchange?: 'NSE' | 'BSE';
 }
 
 export interface TrendPoint {
@@ -40,7 +41,7 @@ export function holdingMetrics(holding: Holding) {
   const value = holding.quantity * holding.currentPrice;
   const profit = value - invested;
   const previousValue = value / (1 + holding.dayChange / 100);
-  return { invested, value, profit, returnPercent: profit / invested * 100, dayProfit: value - previousValue };
+  return { invested, value, profit, returnPercent: invested ? profit / invested * 100 : null, dayProfit: value - previousValue };
 }
 
 export function portfolioMetrics(items: Holding[]) {
@@ -51,7 +52,7 @@ export function portfolioMetrics(items: Holding[]) {
   return {
     ...totals,
     profit: totals.value - totals.invested,
-    returnPercent: totals.invested ? (totals.value - totals.invested) / totals.invested * 100 : 0,
+    returnPercent: totals.invested ? (totals.value - totals.invested) / totals.invested * 100 : null,
     dayPercent: totals.value - totals.dayProfit ? totals.dayProfit / (totals.value - totals.dayProfit) * 100 : 0,
   };
 }
@@ -65,7 +66,13 @@ export function getVisibleHoldings(items: Holding[], filter: AssetFilter, sort: 
     return sort === 'totalReturn' ? metrics.returnPercent : metrics.value;
   };
   return items.filter((holding) => filter === 'all' || holding.type === filter)
-    .sort((a, b) => (sortValue(a) - sortValue(b)) * (ascending ? 1 : -1));
+    .sort((a, b) => {
+      const first = sortValue(a);
+      const second = sortValue(b);
+      if (first === null) return second === null ? 0 : 1;
+      if (second === null) return -1;
+      return (first - second) * (ascending ? 1 : -1);
+    });
 }
 
 const periods: Record<Timeframe, { duration: number; growth: number; count: number }> = {
