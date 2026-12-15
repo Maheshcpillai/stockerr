@@ -4,7 +4,7 @@ const units = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 3 });
 
 export const currency = (value: number, decimals = false) => (decimals ? prices : rupees).format(value);
 export const signedCurrency = (value: number) => `${value >= 0 ? '+' : '−'}${currency(Math.abs(value))}`;
-export const percent = (value: number) => `${value >= 0 ? '+' : '−'}${Math.abs(value).toFixed(2)}%`;
+export const percent = (value: number | null) => value === null ? '—' : `${value >= 0 ? '+' : '−'}${Math.abs(value).toFixed(2)}%`;
 export const quantity = (value: number) => units.format(value);
 export const tone = (value: number) => value >= 0 ? 'text-emerald-400' : 'text-rose-400';
 

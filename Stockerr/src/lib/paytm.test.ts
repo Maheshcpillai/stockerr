@@ -1,0 +1,102 @@
+import { describe, expect, it, vi } from 'vitest';
+import { completeCallback, fetchPortfolio, LOGIN_STATE_KEY, loginUrl, parsePortfolio, PaytmError, SESSION_KEY } from './paytm';
+
+function storage(): Storage {
+  const values = new Map<string, string>();
+  return {
+    get length() { return values.size; },
+    getItem: (key) => values.get(key) ?? null,
+    setItem: (key, value) => { values.set(key, value); },
+    removeItem: (key) => { values.delete(key); },
+    clear: () => values.clear(),
+    key: (index) => [...values.keys()][index] ?? null,
+  };
+}
+
+const portfolio = {
+  source: 'paytm',
+  fetchedAt: '2026-12-15T10:00:00+00:00',
+  historyAvailable: false,
+  holdings: [{ id: 'paytm-NSE-2885', ticker: 'RELIANCE', name: 'Reliance Industries', type: 'stock', logo: 'RE', color: 'mint',
+    quantity: 10, averagePrice: 100, currentPrice: 110, dayChange: 1, trend: [], exchange: 'NSE' }],
+};
+
+describe('Paytm login callback', () => {
+  it('creates an encoded Paytm login URL with a per-tab state nonce', () => {
+    const store = storage();
+    const url = new URL(loginUrl('public&key', store, 1000));
+    expect(url.origin + url.pathname).toBe('https://login.paytmmoney.com/merchant-login');
+    expect(url.searchParams.get('apiKey')).toBe('public&key');
+    expect(JSON.parse(store.getItem(LOGIN_STATE_KEY)!)).toEqual({ state: url.searchParams.get('state'), createdAt: 1000 });
+    expect(() => loginUrl('', store)).toThrow('VITE_PAYTM_API_KEY');
+  });
+
+  it('exchanges only request_token, stores the session, and blocks a replay', async () => {
+    const store = storage();
+    const state = new URL(loginUrl('public-key', store, 1000)).searchParams.get('state')!;
+    const params = new URLSearchParams({ request_token: 'single-use-token', state });
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({ access_token: 'session-token' })));
+    await completeCallback(params, store, fetcher, 2000);
+    expect(fetcher).toHaveBeenCalledWith('/api/paytm/auth', expect.objectContaining({
+      method: 'POST', body: JSON.stringify({ request_token: 'single-use-token' }), cache: 'no-store', credentials: 'omit',
+    }));
+    expect(store.getItem(SESSION_KEY)).toBe('session-token');
+    expect(store.getItem(LOGIN_STATE_KEY)).toBeNull();
+    await expect(completeCallback(params, store, fetcher, 2000)).rejects.toThrow('did not match');
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['wrong-state', 'expired', 'missing-token', 'duplicate-token'])('rejects %s before contacting the proxy', async (scenario) => {
+    const store = storage();
+    const state = new URL(loginUrl('public-key', store, 1000)).searchParams.get('state')!;
+    const params = new URLSearchParams({ request_token: 'single-use-token', state });
+    if (scenario === 'wrong-state') params.set('state', 'other-tab');
+    if (scenario === 'missing-token') params.delete('request_token');
+    if (scenario === 'duplicate-token') params.append('request_token', 'another');
+    const fetcher = vi.fn<typeof fetch>();
+    await expect(completeCallback(params, store, fetcher, scenario === 'expired' ? 601001 : 2000)).rejects.toThrow(PaytmError);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('surfaces backend errors and never saves a failed session', async () => {
+    const store = storage();
+    const state = new URL(loginUrl('public-key', store, 1000)).searchParams.get('state')!;
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({
+      error: { message: 'Paytm rejected the login token.' },
+    }), { status: 400 }));
+    await expect(completeCallback(new URLSearchParams({ state, request_token: 'token' }), store, fetcher, 2000)).rejects.toThrow('rejected');
+    expect(store.getItem(SESSION_KEY)).toBeNull();
+  });
+});
+
+describe('live portfolio boundary', () => {
+  it('maps equities without fabricating historical trends and supports an empty account', () => {
+    expect(parsePortfolio(portfolio).holdings[0].trend).toEqual([]);
+    expect(parsePortfolio({ ...portfolio, holdings: [] }).holdings).toEqual([]);
+  });
+
+  it('rejects missing quotes, impossible day changes, duplicate holdings and fabricated history', () => {
+    const holding = portfolio.holdings[0];
+    for (const data of [
+      { ...portfolio, holdings: [{ ...holding, currentPrice: null }] },
+      { ...portfolio, holdings: [{ ...holding, dayChange: -100 }] },
+      { ...portfolio, holdings: [holding, holding] },
+      { ...portfolio, holdings: [{ ...holding, trend: [100, 110] }] },
+    ]) expect(() => parsePortfolio(data)).toThrow(PaytmError);
+  });
+
+  it('uses a bearer header instead of leaking the access token into URLs', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify(portfolio)));
+    await fetchPortfolio('private-session-token', new AbortController().signal, fetcher);
+    expect(fetcher).toHaveBeenCalledWith('/api/paytm/portfolio', expect.objectContaining({
+      headers: { Authorization: 'Bearer private-session-token' }, cache: 'no-store',
+    }));
+  });
+
+  it('makes an expired session and a misrouted HTML backend explicit errors', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response('{"error":{"message":"Session expired"}}', { status: 401 }));
+    await expect(fetchPortfolio('token', new AbortController().signal, fetcher)).rejects.toMatchObject({ status: 401 });
+    fetcher.mockResolvedValue(new Response('<html>SPA fallback</html>'));
+    await expect(fetchPortfolio('token', new AbortController().signal, fetcher)).rejects.toThrow('did not return JSON');
+  });
+});

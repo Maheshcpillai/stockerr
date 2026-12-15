@@ -1,14 +1,15 @@
 import { ArrowUpRight, ArrowDownRight, RotateCcw, Wallet } from 'lucide-react';
-import { portfolio, type TrendPoint } from '../data/portfolio';
+import type { portfolioMetrics, TrendPoint } from '../data/portfolio';
 import { currency, dateLabel, percent, signedCurrency, tone } from '../lib/format';
 
 interface Props {
   selected: TrendPoint | null;
   intraday: boolean;
   onReset: () => void;
+  portfolio: ReturnType<typeof portfolioMetrics>;
 }
 
-export default function SummaryCard({ selected, intraday, onReset }: Props) {
+export default function SummaryCard({ selected, intraday, onReset, portfolio }: Props) {
   const GainIcon = portfolio.profit >= 0 ? ArrowUpRight : ArrowDownRight;
   return (
     <section className="summary-card" aria-label="Portfolio summary">

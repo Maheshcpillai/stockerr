@@ -12,7 +12,17 @@ describe('portfolio calculations', () => {
 
   it('aggregates gains and losses consistently and handles an empty portfolio', () => {
     expect(portfolio.profit).toBeCloseTo(holdings.reduce((sum, item) => sum + holdingMetrics(item).profit, 0));
-    expect(portfolioMetrics([])).toEqual({ invested: 0, value: 0, dayProfit: 0, profit: 0, returnPercent: 0, dayPercent: 0 });
+    expect(portfolioMetrics([])).toEqual({ invested: 0, value: 0, dayProfit: 0, profit: 0, returnPercent: null, dayPercent: 0 });
+  });
+
+  it('does not report an infinite or invented percentage for zero cost-basis holdings', () => {
+    const bonus = { ...holdings[0], averagePrice: 0 };
+    expect(holdingMetrics(bonus).returnPercent).toBeNull();
+    expect(portfolioMetrics([bonus]).returnPercent).toBeNull();
+    for (const ascending of [true, false]) {
+      expect(getVisibleHoldings([bonus, holdings[1]], 'all', 'totalReturn', ascending).at(-1)).toBe(bonus);
+    }
+    expect(percent(null)).toBe('—');
   });
 });
 
