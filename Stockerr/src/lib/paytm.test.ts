@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { completeCallback, fetchPortfolio, LOGIN_STATE_KEY, loginUrl, parsePortfolio, PaytmError, SESSION_KEY } from './paytm';
+import { completeCallback, fetchPaytmApiKey, fetchPortfolio, LOGIN_STATE_KEY, loginUrl, parsePortfolio, PaytmError, SESSION_KEY } from './paytm';
 
 function storage(): Storage {
   const values = new Map<string, string>();
@@ -28,7 +28,32 @@ describe('Paytm login callback', () => {
     expect(url.origin + url.pathname).toBe('https://login.paytmmoney.com/merchant-login');
     expect(url.searchParams.get('apiKey')).toBe('public&key');
     expect(JSON.parse(store.getItem(LOGIN_STATE_KEY)!)).toEqual({ state: url.searchParams.get('state'), createdAt: 1000 });
-    expect(() => loginUrl('', store)).toThrow('VITE_PAYTM_API_KEY');
+    expect(() => loginUrl('', store)).toThrow('PAYTM_API_KEY');
+  });
+
+  describe('runtime Paytm configuration', () => {
+    it('fetches the public key from the backend without caching or cookies', async () => {
+      const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({ api_key: 'runtime-key' })));
+      const key = await fetchPaytmApiKey(undefined, fetcher);
+      expect(key).toBe('runtime-key');
+      expect(fetcher).toHaveBeenCalledWith('/api/paytm/config', expect.objectContaining({
+        method: 'GET', cache: 'no-store', credentials: 'omit',
+      }));
+      expect(new URL(loginUrl(key, storage())).searchParams.get('apiKey')).toBe('runtime-key');
+    });
+
+    it('surfaces missing backend settings and rejects malformed configuration', async () => {
+      const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({
+        error: { code: 'proxy_not_configured', message: 'PAYTM_API_KEY is missing or invalid in the backend settings.' },
+      }), { status: 503 }));
+      await expect(fetchPaytmApiKey(undefined, fetcher)).rejects.toThrow('PAYTM_API_KEY');
+      for (const payload of [{}, { api_key: '' }, { api_key: '  ' }, { api_key: 42 }]) {
+        fetcher.mockResolvedValue(new Response(JSON.stringify(payload)));
+        await expect(fetchPaytmApiKey(undefined, fetcher)).rejects.toThrow('invalid API key');
+      }
+      fetcher.mockResolvedValue(new Response('<html>Not found</html>', { status: 404 }));
+      await expect(fetchPaytmApiKey(undefined, fetcher)).rejects.toThrow('did not return JSON');
+    });
   });
 
   it('exchanges only request_token, stores the session, and blocks a replay', async () => {
