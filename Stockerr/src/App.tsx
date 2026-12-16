@@ -90,12 +90,12 @@ export default function App() {
         {([{ id: 'overview', label: 'Overview', Icon: ChartNoAxesCombined }, { id: 'holdings', label: 'Holdings', Icon: Layers }, { id: 'insights', label: 'Insights', Icon: PieChart }] as const).map(({ id, label, Icon }) => <button key={id} className={view === id ? 'nav-item active' : 'nav-item'} aria-current={view === id ? 'page' : undefined} onClick={() => navigate(id)}><Icon size={21} strokeWidth={view === id ? 2 : 1.7} /><span>{label}</span>{view === id && <i />}</button>)}
       </nav>
 
-      {sheet === 'connect' && <BottomSheet title="Connect Paytm Money" subtitle={live ? 'Manage your equity portfolio connection.' : 'Bring your equity holdings into Folio.'} onClose={() => setSheet(null)}>
+      {sheet === 'connect' && <BottomSheet title="Connect Paytm Money" subtitle={live ? 'Manage your equity portfolio connection.' : 'Bring your equity holdings into Folio.'} onClose={() => { paytm.cancelConnect(); setSheet(null); }}>
         <div className="history-notice mt-0"><ShieldCheck size={21} /><div><h3 className="text-sm font-medium">Your credentials stay with Paytm.</h3><p>You’ll sign in on Paytm Money. Folio exchanges the login token through its backend and keeps the session only in this tab.</p></div></div>
         <p className="text-sm text-zinc-400 leading-7 mt-5">Imports equity holdings and quote snapshots, not mutual funds or historical portfolio charts. No buy or sell operations are provided.</p>
         {paytm.error && <p role="alert" className="text-sm text-rose-300 mt-4">{paytm.error}</p>}
-        <button className="primary-button mt-6" onClick={paytm.connect}><Link size={17} />{live ? 'Reconnect Paytm Money' : 'Connect Paytm Money'}</button>
-        {live && <button className="disconnect-button" onClick={() => { paytm.disconnect(); setSelected(null); setActiveHolding(null); setFilter('all'); setSheet(null); }}>Disconnect & use demo</button>}
+        <button className="primary-button mt-6" disabled={paytm.connecting} onClick={paytm.connect}>{paytm.connecting ? <><LoaderCircle size={17} className="animate-spin" /> Connecting…</> : <><Link size={17} />{live ? 'Reconnect Paytm Money' : 'Connect Paytm Money'}</>}</button>
+        {live && <button className="disconnect-button" disabled={paytm.connecting} onClick={() => { paytm.disconnect(); setSelected(null); setActiveHolding(null); setFilter('all'); setSheet(null); }}>Disconnect & use demo</button>}
         <p className="text-xs text-zinc-500 mt-4 leading-relaxed">Disconnect clears the session from Folio, not Paytm’s server. You can revoke API access in Paytm Money.</p>
       </BottomSheet>}
       {sheet === 'sort' && <BottomSheet title="Make sense of your holdings" subtitle="Choose what matters most to you." onClose={() => setSheet(null)}>
