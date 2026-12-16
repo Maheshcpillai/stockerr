@@ -146,6 +146,19 @@ class ProxyTests(unittest.TestCase):
         self.assertEqual(parse_qs(urlparse(req.full_url).query)["pref"], ["NSE:2885:EQUITY"])
 
     @patch("function_app.urlopen")
+    @patch.dict("os.environ", {"PAYTM_API_KEY": "server-key", "PAYTM_API_SECRET": "server-secret"})
+    def test_auth_failure_reports_upstream_status_without_sensitive_details(self, urlopen):
+        for code in [302, 403, 500]:
+            with self.subTest(code=code):
+                urlopen.side_effect = HTTPError("https://example.test", code, "private-response", {}, None)
+                response = proxy.paytm_auth(request("auth", "POST", {"request_token": "one-use"}))
+                self.assertEqual(response.status_code, 502)
+                self.assertEqual(decoded(response)["error"]["code"], "paytm_request_failed")
+                self.assertIn(f"Paytm returned HTTP {code}", decoded(response)["error"]["message"])
+                for sensitive in ["private-response", "server-key", "server-secret", "one-use"]:
+                    self.assertNotIn(sensitive, response.get_body().decode())
+
+    @patch("function_app.urlopen")
     def test_upstream_expiry_rate_limit_and_timeout_do_not_leak_response_bodies(self, urlopen):
         for code, expected in [(302, 502), (401, 401), (429, 429), (500, 502)]:
             urlopen.side_effect = HTTPError("https://example.test", code, "private-response", {}, None)
