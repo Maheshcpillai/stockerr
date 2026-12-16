@@ -108,7 +108,7 @@ def paytm_request(path: str, *, token: str | None = None, body: dict | None = No
             raise ProxyError(400, "request_token_rejected", "Paytm rejected the login token. Please connect again.") from None
         if error.code == 429:
             raise ProxyError(429, "paytm_rate_limited", "Paytm rate limit reached. Wait before refreshing.") from None
-        raise ProxyError(502, "paytm_request_failed", "Paytm could not complete the request. Check API permissions and try again.") from None
+        raise ProxyError(502, "paytm_request_failed", f"Paytm returned HTTP {error.code}. The proxy could not complete the request.") from None
     except (URLError, TimeoutError):
         logging.warning("Paytm endpoint %s was unreachable or timed out", path)
         raise ProxyError(502, "paytm_unavailable", "Paytm is temporarily unavailable. Please try again.") from None
