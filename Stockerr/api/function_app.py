@@ -1,4 +1,4 @@
-"""Read-only Paytm Money proxy. Credentials are never returned or logged."""
+"""Read-only Paytm Money proxy. The API secret is never returned or logged."""
 
 import json
 import logging
@@ -215,6 +215,20 @@ def fetch_portfolio(token: str) -> dict:
 def error_response(req: func.HttpRequest, error: ProxyError) -> func.HttpResponse:
     logging.warning("Paytm proxy failed: %s", error.code)
     return response(req, {"error": {"code": error.code, "message": error.message}}, error.status)
+
+
+@app.route(route="paytm/config", methods=["GET", "OPTIONS"])
+def paytm_config(req: func.HttpRequest) -> func.HttpResponse:
+    try:
+        check_origin(req)
+        if req.method == "OPTIONS":
+            return response(req, {}, 204)
+        api_key = os.getenv("PAYTM_API_KEY")
+        if not api_key or not api_key.strip() or len(api_key) > 8192 or re.search(r"\s", api_key):
+            raise ProxyError(503, "proxy_not_configured", "PAYTM_API_KEY is missing or invalid in the backend settings.")
+        return response(req, {"api_key": api_key})
+    except ProxyError as error:
+        return error_response(req, error)
 
 
 @app.route(route="paytm/auth", methods=["POST", "OPTIONS"])
