@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { errorMessage, fetchPortfolio, loginUrl, PaytmError, SESSION_KEY, LOGIN_STATE_KEY, type PaytmPortfolio } from '../lib/paytm';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { errorMessage, fetchPaytmApiKey, fetchPortfolio, loginUrl, PaytmError, SESSION_KEY, LOGIN_STATE_KEY, type PaytmPortfolio } from '../lib/paytm';
 
 export default function usePaytmPortfolio() {
   const [initial] = useState(() => {
@@ -14,6 +14,8 @@ export default function usePaytmPortfolio() {
   const [data, setData] = useState<PaytmPortfolio | null>(null);
   const [error, setError] = useState<string | null>(initial.error);
   const [loading, setLoading] = useState(Boolean(initial.token));
+  const [connecting, setConnecting] = useState(false);
+  const connectionRequest = useRef<AbortController | null>(null);
   const [refreshCount, setRefreshCount] = useState(0);
 
   useEffect(() => {
@@ -42,12 +44,30 @@ export default function usePaytmPortfolio() {
     return () => controller.abort();
   }, [token, mode, refreshCount]);
 
-  const connect = useCallback(() => {
+  const connect = useCallback(async () => {
+    if (connectionRequest.current) return;
+    const controller = new AbortController();
+    connectionRequest.current = controller;
+    setConnecting(true);
+    setError(null);
     try {
-      window.location.assign(loginUrl(import.meta.env.VITE_PAYTM_API_KEY ?? '', sessionStorage));
+      const apiKey = await fetchPaytmApiKey(controller.signal);
+      if (controller.signal.aborted) return;
+      window.location.assign(loginUrl(apiKey, sessionStorage));
     } catch (reason) {
-      setError(errorMessage(reason));
+      if (!controller.signal.aborted) setError(errorMessage(reason));
+    } finally {
+      if (connectionRequest.current === controller) {
+        connectionRequest.current = null;
+        setConnecting(false);
+      }
     }
+  }, []);
+
+  const cancelConnect = useCallback(() => {
+    connectionRequest.current?.abort();
+    connectionRequest.current = null;
+    setConnecting(false);
   }, []);
 
   const disconnect = useCallback(() => {
@@ -64,5 +84,5 @@ export default function usePaytmPortfolio() {
     }
   }, []);
 
-  return { mode, data, error, loading, connected: Boolean(token), connect, disconnect, refresh: () => setRefreshCount((count) => count + 1) };
+  return { mode, data, error, loading, connecting, connected: Boolean(token), connect, cancelConnect, disconnect, refresh: () => setRefreshCount((count) => count + 1) };
 }
