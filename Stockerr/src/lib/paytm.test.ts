@@ -56,10 +56,10 @@ describe('Paytm login callback', () => {
     });
   });
 
-  it('exchanges only request_token, stores the session, and blocks a replay', async () => {
+  it.each(['request_token', 'requestToken'])('exchanges %s, stores the session, and blocks a replay', async (tokenParam) => {
     const store = storage();
     const state = new URL(loginUrl('public-key', store, 1000)).searchParams.get('state')!;
-    const params = new URLSearchParams({ request_token: 'single-use-token', state });
+    const params = new URLSearchParams({ [tokenParam]: 'single-use-token', state, success: 'true' });
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({ access_token: 'session-token' })));
     await completeCallback(params, store, fetcher, 2000);
     expect(fetcher).toHaveBeenCalledWith('/api/paytm/auth', expect.objectContaining({
@@ -71,13 +71,23 @@ describe('Paytm login callback', () => {
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['wrong-state', 'expired', 'missing-token', 'duplicate-token'])('rejects %s before contacting the proxy', async (scenario) => {
+  it.each(['wrong-state', 'expired', 'missing-token', 'duplicate-token', 'duplicate-camel-token', 'mixed-token-aliases', 'invalid-camel-token'])('rejects %s before contacting the proxy', async (scenario) => {
     const store = storage();
     const state = new URL(loginUrl('public-key', store, 1000)).searchParams.get('state')!;
     const params = new URLSearchParams({ request_token: 'single-use-token', state });
     if (scenario === 'wrong-state') params.set('state', 'other-tab');
     if (scenario === 'missing-token') params.delete('request_token');
     if (scenario === 'duplicate-token') params.append('request_token', 'another');
+    if (scenario === 'duplicate-camel-token') {
+      params.delete('request_token');
+      params.append('requestToken', 'token');
+      params.append('requestToken', 'another');
+    }
+    if (scenario === 'mixed-token-aliases') params.append('requestToken', 'single-use-token');
+    if (scenario === 'invalid-camel-token') {
+      params.delete('request_token');
+      params.set('requestToken', 'invalid token');
+    }
     const fetcher = vi.fn<typeof fetch>();
     await expect(completeCallback(params, store, fetcher, scenario === 'expired' ? 601001 : 2000)).rejects.toThrow(PaytmError);
     expect(fetcher).not.toHaveBeenCalled();
