@@ -23,13 +23,13 @@ function object(value: unknown): value is Record<string, unknown> {
 }
 
 export function loginUrl(apiKey: string, storage: Storage, now = Date.now()): string {
-  if (!apiKey.trim() || apiKey === 'your_public_paytm_api_key') {
-    throw new PaytmError('Set VITE_PAYTM_API_KEY at build time before connecting Paytm Money.');
+  if (!apiKey || apiKey.length > 8192 || /\s/.test(apiKey)) {
+    throw new PaytmError('The Paytm backend returned an invalid API key. Check PAYTM_API_KEY in the backend settings.');
   }
   const state = crypto.randomUUID();
   storage.setItem(LOGIN_STATE_KEY, JSON.stringify({ state, createdAt: now }));
   const url = new URL('https://login.paytmmoney.com/merchant-login');
-  url.searchParams.set('apiKey', apiKey.trim());
+  url.searchParams.set('apiKey', apiKey);
   url.searchParams.set('state', state);
   return url.toString();
 }
@@ -48,6 +48,15 @@ async function apiJson(path: string, init: RequestInit, fetcher: typeof fetch): 
     throw new PaytmError(message, response.status);
   }
   return data;
+}
+
+export async function fetchPaytmApiKey(signal?: AbortSignal, fetcher = fetch): Promise<string> {
+  const data = await apiJson('/api/paytm/config', { method: 'GET', signal }, fetcher);
+  if (!object(data) || typeof data.api_key !== 'string' || !data.api_key
+    || data.api_key.length > 8192 || /\s/.test(data.api_key)) {
+    throw new PaytmError('The Paytm backend returned an invalid API key. Check PAYTM_API_KEY in the backend settings.');
+  }
+  return data.api_key;
 }
 
 export async function completeCallback(params: URLSearchParams, storage: Storage, fetcher = fetch, now = Date.now()): Promise<void> {
