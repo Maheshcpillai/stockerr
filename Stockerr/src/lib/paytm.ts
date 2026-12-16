@@ -61,9 +61,10 @@ export async function fetchPaytmApiKey(signal?: AbortSignal, fetcher = fetch): P
 
 export async function completeCallback(params: URLSearchParams, storage: Storage, fetcher = fetch, now = Date.now()): Promise<void> {
   if (params.has('error')) throw new PaytmError('Paytm login was cancelled or denied. Please connect again.');
-  const requestToken = params.get('request_token');
+  const requestTokens = [...params.getAll('request_token'), ...params.getAll('requestToken')];
+  const requestToken = requestTokens[0];
   const state = params.get('state');
-  if (!requestToken || params.getAll('request_token').length !== 1 || requestToken.length > 8192 || /\s/.test(requestToken)) {
+  if (!requestToken || requestTokens.length !== 1 || requestToken.length > 8192 || /\s/.test(requestToken)) {
     throw new PaytmError('The callback is missing a valid request_token. Please connect again.');
   }
   const saved = storage.getItem(LOGIN_STATE_KEY);
