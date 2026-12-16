@@ -1,4 +1,5 @@
 import json
+import os
 import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError, URLError
@@ -32,6 +33,29 @@ def decoded(response):
 
 
 class ProxyTests(unittest.TestCase):
+    @patch.dict("os.environ", {"PAYTM_API_KEY": "public-key", "PAYTM_API_SECRET": "private-secret"}, clear=True)
+    def test_config_exposes_only_public_key_without_caching(self):
+        response = proxy.paytm_config(request("config", token=None))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(decoded(response), {"api_key": "public-key"})
+        self.assertNotIn("private-secret", response.get_body().decode())
+        self.assertEqual(response.headers["Cache-Control"], "no-store")
+        self.assertEqual(response.headers["Access-Control-Allow-Origin"], ORIGIN)
+
+    def test_config_rejects_missing_or_invalid_key_and_disallowed_origin(self):
+        for value in [None, "", "   ", "key with spaces"]:
+            with patch.dict("os.environ", {}, clear=True):
+                if value is not None:
+                    os.environ["PAYTM_API_KEY"] = value
+                response = proxy.paytm_config(request("config", token=None))
+                self.assertEqual(response.status_code, 503)
+                self.assertEqual(decoded(response)["error"]["code"], "proxy_not_configured")
+        with patch.dict("os.environ", {"PAYTM_API_KEY": "public-key"}, clear=True):
+            response = proxy.paytm_config(request("config", origin="https://evil.example", token=None))
+            self.assertEqual(response.status_code, 403)
+            self.assertNotIn("public-key", response.get_body().decode())
+            self.assertEqual(proxy.paytm_config(request("config", "OPTIONS", token=None)).status_code, 204)
+
     @patch.dict("os.environ", {"PAYTM_API_KEY": "server-key", "PAYTM_API_SECRET": "server-secret"})
     @patch("function_app.paytm_request", return_value={"access_token": "user-session", "public_access_token": "not-returned"})
     def test_auth_uses_server_credentials_and_returns_only_access_token(self, upstream):
